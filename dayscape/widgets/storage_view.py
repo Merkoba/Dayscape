@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget, QLineEdit, QPushButton
+from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from dayscape.store import Store
-from dayscape.widgets.common import Card, label, caps
+from dayscape.widgets.common import Card, caps, label
+
 
 class StorageView(QWidget):
     def __init__(self, store: Store, sync_mgr=None, parent: QWidget | None = None):
@@ -45,8 +46,11 @@ class StorageView(QWidget):
         self.git_url = QLineEdit()
         self.git_url.setPlaceholderText("git@github.com:user/repo.git")
         self.git_url.setText(self.store.get_setting("git_url", ""))
-        self.git_url.textChanged.connect(lambda t: self.store.set_setting("git_url", t))
+        self.git_url.textChanged.connect(lambda t: self.store.set_setting("git_url", t.strip()))
         self.git_url.setStyleSheet("font-size: 14px; padding: 8px; border-radius: 6px;")
+        if not self.sync_mgr:
+            self.git_url.setEnabled(False)
+            self.git_url.setToolTip("Not available in demo mode")
         scard.body.addWidget(self.git_url)
 
         scard.body.addSpacing(24)
@@ -67,8 +71,12 @@ class StorageView(QWidget):
         self.sync_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.sync_btn.setStyleSheet("font-size: 14px; padding: 8px 20px;")
         if self.sync_mgr:
+            def on_started():
+                self.sync_btn.setEnabled(False)
+                self.sync_btn.setText("Syncing...")
+
             self.sync_btn.clicked.connect(self.sync_mgr.sync_manual)
-            self.sync_mgr.syncStarted.connect(lambda: self.sync_btn.setText("Syncing..."))
+            self.sync_mgr.syncStarted.connect(on_started)
         else:
             self.sync_btn.setEnabled(False)
             self.sync_btn.setToolTip("Not available in demo mode")
@@ -81,10 +89,12 @@ class StorageView(QWidget):
         self.sync_status.setWordWrap(True)
         if self.sync_mgr:
             def on_finished(ok: bool, msg: str):
+                self.sync_btn.setEnabled(True)
                 self.sync_btn.setText("Sync Now")
-                self.sync_status.setStyleSheet("font-size: 13px; color: {};".format("#6CC67C" if ok else "#C93752"))
+                color = "#6CC67C" if ok else "#C93752"
+                self.sync_status.setStyleSheet(f"font-size: 13px; color: {color};")
                 self.sync_status.setText(msg)
-                
+
             self.sync_mgr.syncFinished.connect(on_finished)
         h_sync.addWidget(self.sync_status, 1, Qt.AlignmentFlag.AlignVCenter)
         h_sync.addStretch(1)

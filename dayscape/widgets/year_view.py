@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import calendar
+import html
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -32,7 +33,9 @@ def tooltip_html(d: date, score: int | None, lines: list[str]) -> str:
     if score:
         c = score_color(score).name()
         head += f"&nbsp;&nbsp;<b style='color:{c}'>{score} · {SCORE_WORDS[score]}</b>"
-    body = "".join(f"<br><span style='color:{C.TEXT_DIM}'>• {ln}</span>" for ln in lines[:6])
+    body = "".join(
+        f"<br><span style='color:{C.TEXT_DIM}'>• {html.escape(ln)}</span>" for ln in lines[:6]
+    )
     if not score and not lines:
         body = f"<br><span style='color:{C.TEXT_FAINT}'>Nothing logged</span>"
     return f"<div style='white-space:pre'>{head}{body}</div>"
@@ -68,8 +71,8 @@ class YearHeatmap(QWidget):
         return (date(self.year, 12, 31) - self.first_monday).days // 7 + 1
 
     def step(self) -> float:
-        avail = self.width() - self.LEFT - self.RIGHT
-        return min(self.MAX_STEP, avail / self.cols)
+        avail = max(1.0, self.width() - self.LEFT - self.RIGHT)
+        return max(4.0, min(self.MAX_STEP, avail / self.cols))
 
     def grid_width(self) -> float:
         return self.step() * self.cols

@@ -52,3 +52,7 @@ class Store(QObject):
         n = self.db.import_json(path)
         self.changed.emit(None)
         return n
+
+    def reload(self) -> None:
+        self.db.reload()
+        self.changed.emit(None)

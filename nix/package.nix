@@ -3,13 +3,14 @@
   python3Packages,
   qt6,
   inter,
+  git,
   makeDesktopItem,
   copyDesktopItems,
 }:
 
 python3Packages.buildPythonApplication {
   pname = "dayscape";
-  version = "0.1.0";
+  version = "1.0.0";
   pyproject = true;
 
   src = lib.cleanSource ../.;
@@ -27,7 +28,14 @@ python3Packages.buildPythonApplication {
     qt6.qtsvg
   ];
 
-  nativeCheckInputs = [ python3Packages.pytestCheckHook ];
+  nativeCheckInputs = [
+    python3Packages.pytestCheckHook
+    git
+  ];
+  preCheck = ''
+    export QT_QPA_PLATFORM=offscreen
+    export HOME="$TMPDIR"
+  '';
   pythonImportsCheck = [ "dayscape" ];
 
   # nixpkgs' PySide6 does not always ship dist-info metadata the checker recognises.
@@ -39,6 +47,7 @@ python3Packages.buildPythonApplication {
     makeWrapperArgs+=(
       "''${qtWrapperArgs[@]}"
       --set-default DAYSCAPE_FONT_DIR "${inter}/share/fonts"
+      --suffix PATH : "${lib.makeBinPath [ git ]}"
     )
   '';
 

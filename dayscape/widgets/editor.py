@@ -133,6 +133,7 @@ class NotesEdit(QPlainTextEdit):
     """Plain text, no spell-check, auto-continues '- ' bullet lists."""
 
     escaped = Signal()
+    focusLost = Signal()
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -180,12 +181,17 @@ class NotesEdit(QPlainTextEdit):
     def focusInEvent(self, e):
         super().focusInEvent(e)
         if not self.toPlainText():
+            prev = self.blockSignals(True)
             self.setPlainText("- ")
+            self.blockSignals(prev)
             self.moveCursor(QTextCursor.MoveOperation.End)
 
     def focusOutEvent(self, e):
         if self.toPlainText().strip() in ("-", "•", "*"):
+            prev = self.blockSignals(True)
             self.clear()
+            self.blockSignals(prev)
+        self.focusLost.emit()
         super().focusOutEvent(e)
 
 
@@ -268,6 +274,11 @@ class DayEditor(QWidget):
         self._timer.setInterval(450)
         self._timer.timeout.connect(self.flush)
 
+        self._saved_timer = QTimer(self)
+        self._saved_timer.setSingleShot(True)
+        self._saved_timer.setInterval(1600)
+        self._saved_timer.timeout.connect(lambda: self.save_state.setText(""))
+
         root = QVBoxLayout(self)
         root.setContentsMargins(26, 22, 26, 22)
         root.setSpacing(0)
@@ -321,6 +332,7 @@ class DayEditor(QWidget):
         self.notes = NotesEdit()
         self.notes.textChanged.connect(self._on_text)
         self.notes.escaped.connect(self.focusReleased)
+        self.notes.focusLost.connect(self.flush)
         root.addWidget(self.notes, 1)
         root.addSpacing(8)
         hint = label("One thing per line · #tags become themes in Insights", "saveState")
@@ -367,13 +379,14 @@ class DayEditor(QWidget):
             text = ""
         if self.store.save(self.day, self.picker.score(), text):
             self.save_state.setText("Saved ✓")
-            QTimer.singleShot(1600, lambda: self.save_state.setText(""))
+            self._saved_timer.start()
         elif self.save_state.text() == "Saving…":
             self.save_state.setText("")
 
     # --------------------------------------------------------------- private
     def _load(self) -> None:
         self._loading = True
+        self._saved_timer.stop()
         e = self.store.get(self.day)
         self.weekday.setText(WEEKDAYS[self.day.weekday()].upper())
         self.relative.setText(relative_label(self.day))
@@ -395,14 +408,13 @@ class DayEditor(QWidget):
     def _on_text(self):
         if self._loading:
             return
+        self._saved_timer.stop()
         self.save_state.setText("Saving…")
         self._timer.start()
 
     def _on_store_changed(self, d):
-        if (
-            (d is None or d == self.day)
-            and not self._timer.isActive()
-            and not self.notes.hasFocus()
+        if d is None or (
+            d == self.day and not self._timer.isActive() and not self.notes.hasFocus()
         ):
             self._load()
         self._update_context()

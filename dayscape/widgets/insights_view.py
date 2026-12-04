@@ -148,7 +148,8 @@ class InsightsView(QWidget):
                 date(self.year, 12, 31), max(today, date(self.year, 1, 1))
             )
         first = self.store.db.first_day() or today - timedelta(days=29)
-        return first, today
+        last = self.store.db.last_day() or today
+        return min(first, today), max(last, today)
 
     def _range_filter(self) -> str:
         return f"year:{self.year}" if self.range_idx == 2 else ""
@@ -162,7 +163,7 @@ class InsightsView(QWidget):
         start, end = self._bounds()
         entries = self.store.between(start, end)
         rated = [e for e in entries if e.score is not None]
-        span = (end - start).days + 1
+        span = max(1, (end - start).days + 1)
         label_range = RANGES[self.range_idx] if self.range_idx != 2 else str(self.year)
         self.subtitle.setText(
             f"{start.day} {start.strftime('%b %Y')} – {end.day} {end.strftime('%b %Y')}"

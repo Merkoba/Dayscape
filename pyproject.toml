@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dayscape"
-version = "0.1.0"
+version = "1.0.0"
 description = "A private, day-by-day vibe journal with heatmaps and trend insights"
 readme = "README.md"
 requires-python = ">=3.11"

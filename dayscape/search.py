@@ -24,7 +24,7 @@ from dayscape.models import TAG_RE, Entry
 
 _TOKEN_RE = re.compile(r'(-?)"([^"]*)"?|(\S+)')
 _SCORE_RE = re.compile(
-    r"^(?:(?:score|s):?(?P<op1>>=|<=|>|<|=)?|(?P<op2>>=|<=|>|<|=))"
+    r"^(?:(?:score|s)(?::(?P<op1>>=|<=|>|<|=)?|(?P<op2>>=|<=|>|<|=))|(?P<op3>>=|<=|>|<|=))"
     r"(?P<a>\d{1,2})(?:(?:-|\.\.)(?P<b>\d{1,2}))?$"
 )
 _OPS: dict[str, Callable[[int, int], bool]] = {
@@ -136,7 +136,9 @@ def parse(text: str) -> Query:
     for m in _TOKEN_RE.finditer(text):
         neg, phrase, word = m.group(1), m.group(2), m.group(3)
         if phrase is not None:
-            (q.excludes if neg else q.terms).append(fold(phrase))
+            folded = fold(phrase).strip()
+            if folded:
+                (q.excludes if neg else q.terms).append(folded)
             continue
         tok = fold(word)
 
@@ -147,7 +149,7 @@ def parse(text: str) -> Query:
                 lo, hi = sorted((a, int(sm["b"])))
                 q.score_tests.append(lambda s, lo=lo, hi=hi: lo <= s <= hi)
             else:
-                op = _OPS[sm["op1"] or sm["op2"] or "="]
+                op = _OPS[sm["op1"] or sm["op2"] or sm["op3"] or "="]
                 q.score_tests.append(lambda s, op=op, a=a: op(s, a))
             continue
 
@@ -180,4 +182,4 @@ def search(entries: Iterable[Entry], query: Query | str, limit: int | None = Non
     if isinstance(query, str):
         query = parse(query)
     hits = sorted((e for e in entries if query.matches(e)), key=lambda e: e.day, reverse=True)
-    return hits[:limit] if limit else hits
+    return hits[:limit] if limit is not None else hits

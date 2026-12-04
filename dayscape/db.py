@@ -36,16 +36,21 @@ CREATE TABLE IF NOT EXISTS settings (
 class Database:
     def __init__(self, path: str | Path):
         self.path = Path(path)
-        if str(path) != ":memory:":
+        self._is_memory = str(path) == ":memory:"
+        if not self._is_memory:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(path))
-        self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.execute("PRAGMA synchronous=NORMAL")
+        self._conn = self._open_connection()
         self._migrate()
         self._cache: dict[date, Entry] = {}
         self._load()
 
     # ------------------------------------------------------------------ setup
+    def _open_connection(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(":memory:" if self._is_memory else str(self.path))
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        return conn
+
     def _migrate(self) -> None:
         (version,) = self._conn.execute("PRAGMA user_version").fetchone()
         if version < 1:
@@ -61,7 +66,30 @@ class Database:
             date.fromisoformat(d): Entry(date.fromisoformat(d), s, n or "") for d, s, n in rows
         }
 
+    def checkpoint(self) -> None:
+        """Flush WAL changes into the main database file before external tools read it."""
+        if not self._is_memory:
+            self._conn.commit()
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def reload(self) -> None:
+        """Reopen the on-disk database and refresh the in-memory cache."""
+        if self._is_memory:
+            self._load()
+            return
+        try:
+            self._conn.close()
+        except sqlite3.Error:
+            pass
+        self._conn = self._open_connection()
+        self._migrate()
+        self._load()
+
     def close(self) -> None:
+        try:
+            self.checkpoint()
+        except sqlite3.Error:
+            pass
         self._conn.close()
 
     # ------------------------------------------------------------------ reads
@@ -70,7 +98,7 @@ class Database:
 
     def get_setting(self, key: str, default: str = "") -> str:
         row = self._conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
-        return row[0] if row else default
+        return row[0] if row and row[0] is not None else default
 
     def set_setting(self, key: str, value: str) -> None:
         self._conn.execute(
@@ -97,6 +125,9 @@ class Database:
 
     def first_day(self) -> date | None:
         return min(self._cache) if self._cache else None
+
+    def last_day(self) -> date | None:
+        return max(self._cache) if self._cache else None
 
     def streak(self, today: date | None = None) -> int:
         """Consecutive logged days ending today (or yesterday, if today is still blank)."""
@@ -139,11 +170,15 @@ class Database:
             del self._cache[day]
 
     def bulk_save(self, entries: Iterable[Entry]) -> int:
-        n = 0
+        staged: dict[date, Entry] = {}
+        for e in entries:
+            if e.is_empty:
+                continue
+            if e.score is not None and not 1 <= e.score <= 10:
+                raise ValueError(f"score must be 1-10, got {e.score}")
+            staged[e.day] = Entry(e.day, e.score, e.notes.rstrip())
         with self._conn:
-            for e in entries:
-                if e.is_empty:
-                    continue
+            for e in staged.values():
                 self._conn.execute(
                     """
                     INSERT INTO entries (day, score, notes) VALUES (?, ?, ?)
@@ -151,11 +186,44 @@ class Database:
                         score = excluded.score, notes = excluded.notes,
                         updated_at = datetime('now')
                     """,
-                    (e.day.isoformat(), e.score, e.notes.rstrip()),
+                    (e.day.isoformat(), e.score, e.notes),
                 )
-                self._cache[e.day] = Entry(e.day, e.score, e.notes.rstrip())
-                n += 1
-        return n
+        self._cache.update(staged)
+        return len(staged)
+
+    def merge_from(self, other_path: str | Path) -> int:
+        """Merge entries from another Dayscape SQLite file, keeping the latest updated_at per day."""
+        other = sqlite3.connect(str(other_path))
+        try:
+            rows = other.execute(
+                "SELECT day, score, notes, created_at, updated_at FROM entries"
+            ).fetchall()
+        finally:
+            other.close()
+
+        merged = 0
+        with self._conn:
+            for day_str, score, notes, created_at, updated_at in rows:
+                if score is not None and not 1 <= score <= 10:
+                    continue
+                cur = self._conn.execute(
+                    "SELECT updated_at FROM entries WHERE day = ?", (day_str,)
+                ).fetchone()
+                if cur is None or (updated_at or "") > (cur[0] or ""):
+                    self._conn.execute(
+                        """
+                        INSERT INTO entries (day, score, notes, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(day) DO UPDATE SET
+                            score = excluded.score,
+                            notes = excluded.notes,
+                            updated_at = excluded.updated_at
+                        """,
+                        (day_str, score, (notes or "").rstrip(), created_at, updated_at),
+                    )
+                    merged += 1
+        self._load()
+        return merged
 
     # ----------------------------------------------------------- import/export
     def export_json(self, path: str | Path) -> int:

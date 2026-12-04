@@ -45,6 +45,7 @@
           default = pkgs.mkShell {
             packages = [
               python
+              pkgs.git
               pkgs.qt6.qtwayland
               pkgs.qt6.qtsvg
               pkgs.ruff

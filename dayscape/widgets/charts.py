@@ -118,8 +118,8 @@ class WeekdayChart(QWidget):
 
     def _hit(self, pos: QPointF) -> int | None:
         plot = self._plot()
-        if plot.left() <= pos.x() <= plot.right():
-            return min(6, int((pos.x() - plot.left()) // (plot.width() / 7)))
+        if plot.width() > 0 and plot.left() <= pos.x() <= plot.right():
+            return max(0, min(6, int((pos.x() - plot.left()) // (plot.width() / 7))))
         return None
 
     def mouseMoveEvent(self, e):
@@ -206,8 +206,8 @@ class DistributionChart(QWidget):
 
     def _hit(self, pos: QPointF) -> int | None:
         plot = self._plot()
-        if plot.left() <= pos.x() <= plot.right():
-            return min(9, int((pos.x() - plot.left()) // (plot.width() / 10)))
+        if plot.width() > 0 and plot.left() <= pos.x() <= plot.right():
+            return max(0, min(9, int((pos.x() - plot.left()) // (plot.width() / 10))))
         return None
 
     def mouseMoveEvent(self, e):
@@ -328,15 +328,24 @@ class TrendChart(QWidget):
 
         # short average (accent, with glow fill)
         if self.short:
-            path = self._path(self.short, plot)
-            fill = QPainterPath(path)
-            fill.lineTo(QPointF(self._x(self.short[-1][0], plot), plot.bottom()))
-            fill.lineTo(QPointF(self._x(self.short[0][0], plot), plot.bottom()))
-            fill.closeSubpath()
+            segments: list[list[tuple[date, float]]] = []
+            for item in self.short:
+                if not segments or (item[0] - segments[-1][-1][0]).days > 3:
+                    segments.append([item])
+                else:
+                    segments[-1].append(item)
             grad = QLinearGradient(QPointF(0, plot.top()), QPointF(0, plot.bottom()))
             grad.setColorAt(0, qc(C.ACCENT, 70))
             grad.setColorAt(1, qc(C.ACCENT, 0))
-            p.fillPath(fill, grad)
+            for seg in segments:
+                seg_path = self._path(seg, plot)
+                if len(seg) > 1:
+                    fill = QPainterPath(seg_path)
+                    fill.lineTo(QPointF(self._x(seg[-1][0], plot), plot.bottom()))
+                    fill.lineTo(QPointF(self._x(seg[0][0], plot), plot.bottom()))
+                    fill.closeSubpath()
+                    p.fillPath(fill, grad)
+            path = self._path(self.short, plot)
             p.setPen(
                 QPen(QColor(C.ACCENT_GLOW), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
             )
@@ -357,7 +366,7 @@ class TrendChart(QWidget):
 
     def _date_at(self, x: float) -> date | None:
         plot = self._plot()
-        if not plot.left() <= x <= plot.right():
+        if plot.width() <= 0 or not plot.left() <= x <= plot.right():
             return None
         span = max(1, (self.end - self.start).days)
         return self.start + timedelta(days=round((x - plot.left()) / plot.width() * span))

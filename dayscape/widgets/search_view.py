@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
 from dayscape.models import SCORE_WORDS, WEEKDAYS_SHORT, format_long
@@ -46,8 +46,8 @@ class SearchResultCard(Card):
 
         if entry.notes:
             notes_lbl = label(entry.notes)
+            notes_lbl.setTextFormat(Qt.TextFormat.PlainText)
             notes_lbl.setWordWrap(True)
-            # Highlighting terms could be done here, but simple text for now
             self.body.addWidget(notes_lbl)
 
     def mousePressEvent(self, e):
@@ -112,12 +112,29 @@ class SearchView(QWidget):
         self.scroll.setWidget(self.results_widget)
         root.addWidget(self.scroll, 1)
 
+        store.changed.connect(self._on_store_changed)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self.current_text.strip():
+            self._do_search()
+
     def focus_search(self):
         self.input.setFocus()
         self.input.selectAll()
 
     def set_query(self, query: str):
-        self.input.setText(query)
+        self.search_timer.stop()
+        self.current_text = query
+        if self.input.text() != query:
+            prev = self.input.blockSignals(True)
+            self.input.setText(query)
+            self.input.blockSignals(prev)
+        self._do_search()
+
+    def _on_store_changed(self, _d):
+        if self.isVisible() and self.current_text.strip():
+            self._do_search()
 
     def _clear_results(self):
         while self.results_layout.count():
